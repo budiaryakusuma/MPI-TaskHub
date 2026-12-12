@@ -45,32 +45,37 @@ export function TaskFormModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setQueuedFiles([]);
+  
+useEffect(() => {
+  if (!open) return;
 
-    if (initialTask) {
-      setCourseId(initialTask.id_mk);
-      setTitle(initialTask.judul_tugas);
-      setDescription(initialTask.deskripsi);
-      setGivenDate(initialTask.tanggal_diberikan);
-      setDeadlineDate(toJakartaDateInput(initialTask.deadline));
-      setHasDeadlineTime(initialTask.punya_jam_deadline);
-      setDeadlineTime(
-        initialTask.punya_jam_deadline ? toJakartaTimeInput(initialTask.deadline) : '23:59'
-      );
-    } else {
-      const today = toJakartaDateInput(new Date().toISOString());
-      setCourseId(defaultCourseId || courses[0]?.id_mk || '');
-      setTitle('');
-      setDescription('');
-      setGivenDate(today);
-      setDeadlineDate(today);
-      setHasDeadlineTime(true);
-      setDeadlineTime('23:59');
-    }
-  }, [open, initialTask, defaultCourseId, courses]);
+  setError(null);
+  setQueuedFiles([]);
+
+  if (initialTask) {
+    setCourseId(initialTask.id_mk);
+    setTitle(initialTask.judul_tugas);
+    setDescription(initialTask.deskripsi);
+    setGivenDate(initialTask.tanggal_diberikan);
+    setDeadlineDate(toJakartaDateInput(initialTask.deadline));
+    setHasDeadlineTime(initialTask.punya_jam_deadline);
+    setDeadlineTime(
+      initialTask.punya_jam_deadline
+        ? toJakartaTimeInput(initialTask.deadline)
+        : '23:59'
+    );
+  } else {
+    const today = toJakartaDateInput(new Date().toISOString());
+    setCourseId(defaultCourseId || courses[0]?.id_mk || '');
+    setTitle('');
+    setDescription('');
+    setGivenDate(today);
+    setDeadlineDate(today);
+    setHasDeadlineTime(true);
+    setDeadlineTime('23:59');
+  }
+}, [open, initialTask, defaultCourseId]);
+
 
   if (!open) return null;
 
