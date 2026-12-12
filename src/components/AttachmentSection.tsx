@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import {
   Download,
+  Eye,
+  X,
   FileArchive,
   FileImage,
   FileSpreadsheet,
@@ -9,6 +11,9 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import mammoth from 'mammoth';
+import DOMPurify from 'dompurify';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import type { Lampiran } from '../types/database';
@@ -50,8 +55,15 @@ export function AttachmentSection({
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingItem, setReplacingItem] = useState<Lampiran | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+const [error, setError] = useState<string | null>(null);
+const [previewItem, setPreviewItem] = useState<Lampiran | null>(null);
+const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+const [previewLoading, setPreviewLoading] = useState(false);
+const [excelSheets, setExcelSheets] = useState<
+  { name: string; rows: unknown[][] }[]
+>([]);
 
+const [wordPreviewHtml, setWordPreviewHtml] = useState<string | null>(null);
   const canManageAttachment = (item: Lampiran) =>
     !readOnly && (profile?.role === 'admin' || item.id_pengunggah === profile?.id_pengguna);
 
@@ -80,6 +92,88 @@ export function AttachmentSection({
     link.click();
     document.body.removeChild(link);
   };
+
+
+  const handlePreview = async (item: Lampiran) => {
+  if (!supabase) return;
+
+  setError(null);
+  setPreviewItem(item);
+  setPreviewUrl(null);
+  setExcelSheets([]);
+  setWordPreviewHtml(null);
+  setPreviewLoading(true);
+
+  try {
+    const { data, error: urlError } = await supabase.storage
+      .from('lampiran-tugas')
+      .createSignedUrl(item.lokasi_file, 120);
+
+    if (urlError || !data?.signedUrl) {
+      throw new Error(
+        urlError?.message || 'Gagal membuka preview lampiran.'
+      );
+    }
+
+    const fileUrl = data.signedUrl;
+    const extension = item.nama_file.split('.').pop()?.toLowerCase();
+
+    setPreviewUrl(fileUrl);
+
+    // Preview Excel
+    if (extension === 'xlsx' || extension === 'xls') {
+      const response = await fetch(fileUrl);
+
+      if (!response.ok) {
+        throw new Error('Gagal mengambil file Excel.');
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+      const sheets = workbook.SheetNames.map((name) => {
+        const worksheet = workbook.Sheets[name];
+
+        return {
+          name,
+          rows: XLSX.utils.sheet_to_json(worksheet, {
+            header: 1,
+            defval: '',
+          }) as unknown[][],
+        };
+      });
+
+      setExcelSheets(sheets);
+    }
+
+    // Preview Word DOCX
+    if (extension === 'docx') {
+      const response = await fetch(fileUrl);
+
+      if (!response.ok) {
+        throw new Error('Gagal mengambil file Word.');
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const result = await mammoth.convertToHtml({ arrayBuffer });
+
+      setWordPreviewHtml(DOMPurify.sanitize(result.value));
+    }
+  } catch (err) {
+    setPreviewItem(null);
+    setPreviewUrl(null);
+    setExcelSheets([]);
+    setWordPreviewHtml(null);
+
+    setError(
+      err instanceof Error
+        ? err.message
+        : 'Terjadi kesalahan saat membuka preview.'
+    );
+  } finally {
+    setPreviewLoading(false);
+  }
+};
 
   const handleDelete = async (item: Lampiran) => {
     if (!supabase || !canManageAttachment(item)) return;
@@ -209,7 +303,19 @@ export function AttachmentSection({
                   </div>
                 </div>
 
+                
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handlePreview(item)}
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                    title="Lihat pratinjau lampiran"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Preview
+                  </button>
+
                   <button
                     type="button"
                     disabled={isBusy}
@@ -250,6 +356,100 @@ export function AttachmentSection({
           })}
         </div>
       )}
-    </div>
+
+
+      {previewItem && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-2 sm:p-6">
+          <div className="flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <h3 className="truncate text-sm font-semibold text-navy-900">
+                  {previewItem.nama_file}
+                </h3>
+                <p className="text-xs text-slate-500">Pratinjau Lampiran</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewItem(null);
+                  setPreviewUrl(null);
+                }}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                title="Tutup preview"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3">
+              {previewLoading ? (
+                <div className="flex h-full items-center justify-center text-sm text-slate-500">
+                  Memuat pratinjau...
+                </div>
+              ) : previewUrl ? (
+                /\.(png|jpe?g|webp)$/i.test(previewItem.nama_file) ? (
+                  <div className="flex min-h-full items-center justify-center">
+                    <img
+                      src={previewUrl}
+                      alt={previewItem.nama_file}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                ) : /\.pdf$/i.test(previewItem.nama_file) ? (
+                  <iframe
+                    src={previewUrl}
+                    title={previewItem.nama_file}
+                    className="h-full min-h-[70vh] w-full rounded-lg bg-white"
+                  />
+                ) : /\.(xlsx|xls)$/i.test(previewItem.nama_file) ? (
+                  <div className="space-y-5">
+                    {excelSheets.map((sheet) => (
+                      <div
+                        key={sheet.name}
+                        className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                      >
+                        <h4 className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-navy-900">
+                          {sheet.name}
+                        </h4>
+                        <div className="overflow-auto">
+                          <table className="w-full border-collapse text-xs">
+                            <tbody>
+                              {sheet.rows.map((row, rowIndex) => (
+                                <tr key={rowIndex}>
+                                  {row.map((cell, cellIndex) => (
+                                    <td
+                                      key={cellIndex}
+                                      className="border border-slate-200 px-3 py-2 text-slate-700"
+                                    >
+                                      {String(cell ?? '')}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : /\.docx$/i.test(previewItem.nama_file) ? (
+                  <div
+                    className="mx-auto min-h-full max-w-4xl rounded-lg bg-white p-6 text-sm leading-7 text-slate-800 shadow-sm sm:p-10"
+                    dangerouslySetInnerHTML={{
+                      __html: wordPreviewHtml || '<p>Dokumen kosong.</p>',
+                    }}
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-center text-sm text-slate-600">
+                    Format file ini belum didukung untuk preview. Silakan unduh file.
+                  </div>
+                )
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
+
+</div>
   );
 }
